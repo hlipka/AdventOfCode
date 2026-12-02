@@ -55,6 +55,14 @@ public abstract class AocPuzzle
                             System.out.println();
                             count++;
                         }
+                        count=1;
+                        while (AocDataFileUtils.getDataFileName(_year, "exA" + _day+"_"+count).exists())
+                        {
+                            handleExampleFilePartA(_day + "_" + count);
+                            System.out.println("--------------------------------");
+                            System.out.println();
+                            count++;
+                        }
                     }
                 }
                 if(doReal)
@@ -88,6 +96,14 @@ public abstract class AocPuzzle
                         System.out.println();
                         count++;
                     }
+                    count = 1;
+                    while (AocDataFileUtils.getDataFileName(_year, "exB" + _day + "_" + count).exists())
+                    {
+                        handleExampleFilePartB(_day + "_" + count);
+                        System.out.println("--------------------------------");
+                        System.out.println();
+                        count++;
+                    }
                 }
             }
             if (doReal)
@@ -112,7 +128,7 @@ public abstract class AocPuzzle
     {
         long startTime;
         long endTime;
-        if (AocDataFileUtils.getDataFileName(_year, "exA" + _day).exists())
+        if (AocDataFileUtils.getDataFileName(_year, "exA" + day).exists())
         {
             data = new AocDataFileUtils(_year, "exA" + day);
         }
@@ -132,7 +148,7 @@ public abstract class AocPuzzle
     {
         long startTime;
         long endTime;
-        if (AocDataFileUtils.getDataFileName(_year, "exB" + _day).exists())
+        if (AocDataFileUtils.getDataFileName(_year, "exB" + day).exists())
         {
             data = new AocDataFileUtils(_year, "exB" + day);
         }
