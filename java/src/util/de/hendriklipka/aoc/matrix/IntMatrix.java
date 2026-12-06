@@ -2,6 +2,7 @@ package de.hendriklipka.aoc.matrix;
 
 import de.hendriklipka.aoc.Direction;
 import de.hendriklipka.aoc.Position;
+import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.*;
@@ -34,7 +35,9 @@ public class IntMatrix
     {
         _rows = data.length;
         _cols = data[0].length;
-        _data = data;
+        _data = data.clone();
+        for (int r=0; r < _rows; r++)
+            _data[r]=data[r].clone();
         _defaultInt = defaultValue;
     }
 
@@ -280,5 +283,48 @@ public class IntMatrix
             }
         }
         return positions;
+    }
+
+    public List<IntMatrix> getTransformations()
+    {
+        if (_rows!=_cols)
+            throw new IllegalStateException();
+
+        IntMatrix r1, r2, r3, fv,fh,fvr,fhr;
+
+        fh=new IntMatrix(_data, _defaultInt);
+        for (int r=0;r<_rows;r++)
+            ArrayUtils.reverse(fh._data[r]);
+
+        fv=new IntMatrix(_data, _defaultInt);
+        for (int r = 0; r < _rows; r++)
+        {
+            for (int c=0;c<_cols;c++)
+            {
+                fv._data[r][c] = _data[_rows-r-1][c];
+                fv._data[_rows-r-1][c] = _data[r][c];
+            }
+        }
+
+        r1=rotate();
+        r2=r1.rotate();
+        r3=r2.rotate();
+        fvr=fv.rotate();
+        fhr=fh.rotate();
+
+        return List.of(this, r1, r2, r3, fv, fh, fvr, fhr);
+    }
+
+    public IntMatrix rotate()
+    {
+        IntMatrix rot = new IntMatrix(_data, _defaultInt);
+        for (int r = 0; r < _rows; r++)
+        {
+            for (int c = 0; c < _cols; c++)
+            {
+                rot._data[r][c] = _data[_cols-c-1][r];
+            }
+        }
+        return rot;
     }
 }
