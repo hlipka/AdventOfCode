@@ -20,6 +20,16 @@ public class Position implements Keyable
         this.col = col;
     }
 
+    public int getX()
+    {
+        return col;
+    }
+
+    public int getY()
+    {
+        return row;
+    }
+
     public static Position withRowCol(String line, final char separator)
     {
         List<Integer> parts=AocParseUtils.splitLineToInts(line, separator);

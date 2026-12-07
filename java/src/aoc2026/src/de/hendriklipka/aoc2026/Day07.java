@@ -1,19 +1,13 @@
 package de.hendriklipka.aoc2026;
 
 
-import com.microsoft.z3.Context;
-import com.microsoft.z3.IntExpr;
-import com.microsoft.z3.Model;
-import com.microsoft.z3.Solver;
+import com.microsoft.z3.*;
 import de.hendriklipka.aoc.AocParseUtils;
 import de.hendriklipka.aoc.AocPuzzle;
 import de.hendriklipka.aoc.Position;
-import org.apache.commons.collections4.ListUtils;
-import org.apache.commons.lang3.tuple.Pair;
 
 import java.io.IOException;
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class Day07 extends AocPuzzle
 {
@@ -30,7 +24,7 @@ public class Day07 extends AocPuzzle
         things = new HashMap<>();
         data.getLines().stream().map(this::parseLine).forEach(t -> things.put(t.getName(), t));
         final Position p = getThing("SHOVEL").getPosition();
-        return p.col + "," + p.row;
+        return p.getX() + "," + p.getY();
     }
 
     private ThingRule parseLine(final String l)
@@ -58,17 +52,7 @@ public class Day07 extends AocPuzzle
 
             // loop through all rules, and also their dependents, to create the needed vars
             // variables: THING_r/_c
-            Map<String, IntExpr> posVars = new HashMap<>();
-            /*
-            for (ThingRule rule : rules)
-            {
-                String tn=rule.getName();
-                IntExpr x = ctx.mkIntConst(tn+"_x");
-                IntExpr y = ctx.mkIntConst(tn+"_y");
-                posVars.put(tn+"_x", x);
-                posVars.put(tn+"_y", y);
-            }
-*/
+            Map<String, RealExpr> posVars = new HashMap<>();
             for (ThingRule tr: rules)
             {
                 tr.addToSolver(solver, ctx, posVars);
@@ -77,21 +61,19 @@ public class Day07 extends AocPuzzle
             System.out.println(solver.check());
             Model m=solver.getModel();
             // this is what we need at the end
-            IntExpr resultX= getVar(ctx, posVars, "X_x");
-            IntExpr resultY= getVar(ctx, posVars, "X_y");
-            // 19762,17653 is wrong
-            // 19771,17651 also
-            // 19760,17655 also
-            return m.evaluate(resultX, true)+","+m.evaluate(resultY, true);
+            RealExpr resultX= getVar(ctx, posVars, "X_x");
+            RealExpr resultY= getVar(ctx, posVars, "X_y");
+            return m.evaluate(resultX, false)+","+m.evaluate(resultY, false);
         }
     }
 
-    private static IntExpr getVar(final Context ctx, final Map<String, IntExpr> posVars, final String key)
+    private static RealExpr getVar(final Context ctx, final Map<String, RealExpr> posVars, final String key)
     {
-        final IntExpr expr = posVars.get(key);
+        // use 'real' instead of 'int' - some things are not at integer coordinates
+        final RealExpr expr = posVars.get(key);
         if (null==expr)
         {
-            IntExpr x = ctx.mkIntConst(key);
+            RealExpr x = ctx.mkRealConst(key);
             posVars.put(key, x);
             return x;
         }
@@ -127,7 +109,7 @@ public class Day07 extends AocPuzzle
 
         boolean isKnown();
 
-        void addToSolver(Solver solver, Context ctx, Map<String, IntExpr> posVars);
+        void addToSolver(Solver solver, Context ctx, Map<String, RealExpr> posVars);
     }
 
     static class At implements ThingRule
@@ -167,27 +149,27 @@ public class Day07 extends AocPuzzle
         }
 
         @Override
-        public void addToSolver(final Solver solver, final Context ctx, final Map<String, IntExpr> posVars)
+        public void addToSolver(final Solver solver, final Context ctx, final Map<String, RealExpr> posVars)
         {
-            IntExpr tx= getVar(ctx, posVars, name + "_x");
-            IntExpr ty= getVar(ctx, posVars, name + "_y");
-            solver.add(ctx.mkEq(ctx.mkInt(position.col), tx));
-            solver.add(ctx.mkEq(ctx.mkInt(position.row), ty));
+            RealExpr tx= getVar(ctx, posVars, name + "_x");
+            RealExpr ty= getVar(ctx, posVars, name + "_y");
+            solver.add(ctx.mkEq(ctx.mkInt(position.getX()), tx));
+            solver.add(ctx.mkEq(ctx.mkInt(position.getY()), ty));
         }
     }
 
     class Relative implements ThingRule
     {
         private final String name;
-        private final int rowDiff, colDiff;
+        private final int yDiff, xDiff;
         private final String other;
 
         Relative(String name, String line)
         {
             this.name = name;
             final List<String> ofs = AocParseUtils.parsePartsFromString(line, "(.+),(.+) from (.+)");
-            colDiff = Integer.parseInt(ofs.get(0));
-            rowDiff = Integer.parseInt(ofs.get(1));
+            xDiff = Integer.parseInt(ofs.get(0));
+            yDiff = Integer.parseInt(ofs.get(1));
             other = ofs.get(2);
         }
 
@@ -210,7 +192,7 @@ public class Day07 extends AocPuzzle
             {
                 return null;
             }
-            return position.updated(rowDiff, colDiff);
+            return position.updated(yDiff, xDiff);
         }
 
         @Override
@@ -220,14 +202,14 @@ public class Day07 extends AocPuzzle
         }
 
         @Override
-        public void addToSolver(final Solver solver, final Context ctx, final Map<String, IntExpr> posVars)
+        public void addToSolver(final Solver solver, final Context ctx, final Map<String, RealExpr> posVars)
         {
-            IntExpr tx= getVar(ctx, posVars, name + "_x");
-            IntExpr ty= getVar(ctx, posVars, name + "_y");
-            IntExpr ox= getVar(ctx, posVars, other + "_x");
-            IntExpr oy= getVar(ctx, posVars, other + "_y");
-            solver.add(ctx.mkEq(ctx.mkAdd(ox, ctx.mkInt(colDiff)), tx));
-            solver.add(ctx.mkEq(ctx.mkAdd(oy, ctx.mkInt(rowDiff)), ty));
+            RealExpr tx= getVar(ctx, posVars, name + "_x");
+            RealExpr ty= getVar(ctx, posVars, name + "_y");
+            RealExpr ox= getVar(ctx, posVars, other + "_x");
+            RealExpr oy= getVar(ctx, posVars, other + "_y");
+            solver.add(ctx.mkEq(ctx.mkAdd(ox, ctx.mkInt(xDiff)), tx));
+            solver.add(ctx.mkEq(ctx.mkAdd(oy, ctx.mkInt(yDiff)), ty));
         }
     }
 
@@ -240,8 +222,8 @@ public class Day07 extends AocPuzzle
         {
             this.name = name;
             final List<String> other = AocParseUtils.parsePartsFromString(line, "(.+) and (.+)");
-            t1 = other.get(1);
-            t2 = other.get(0);
+            t1 = other.get(0);
+            t2 = other.get(1);
         }
 
         @Override
@@ -261,7 +243,7 @@ public class Day07 extends AocPuzzle
             final Position p2 = o2.getPosition();
             if (null == p1 || null == p2)
                 return null;
-            return new Position((p1.row + p2.row) / 2, (p1.col + p2.col) / 2);
+            return new Position((p1.getY() + p2.getY()) / 2, (p1.getX() + p2.getX()) / 2);
         }
 
         @Override
@@ -271,19 +253,17 @@ public class Day07 extends AocPuzzle
         }
 
         @Override
-        public void addToSolver(final Solver solver, final Context ctx, final Map<String, IntExpr> posVars)
+        public void addToSolver(final Solver solver, final Context ctx, final Map<String, RealExpr> posVars)
         {
-            IntExpr tx= getVar(ctx, posVars, name + "_x");
-            IntExpr ty= getVar(ctx, posVars, name + "_y");
-            IntExpr o1x= getVar(ctx, posVars, t1 + "_x");
-            IntExpr o1y= getVar(ctx, posVars, t1 + "_y");
-            IntExpr o2x= getVar(ctx, posVars, t2 + "_x");
-            IntExpr o2y= getVar(ctx, posVars, t2 + "_y");
-            // tx=(o1x+o2x)/2
-            solver.add(ctx.mkEq(ctx.mkDiv(ctx.mkAdd(o1x, o2x), ctx.mkInt(2)), tx));
-            solver.add(ctx.mkEq(ctx.mkDiv(ctx.mkAdd(o1y, o2y), ctx.mkInt(2)), ty));
+            RealExpr tx= getVar(ctx, posVars, name + "_x");
+            RealExpr ty= getVar(ctx, posVars, name + "_y");
+            RealExpr o1x= getVar(ctx, posVars, t1 + "_x");
+            RealExpr o1y= getVar(ctx, posVars, t1 + "_y");
+            RealExpr o2x= getVar(ctx, posVars, t2 + "_x");
+            RealExpr o2y= getVar(ctx, posVars, t2 + "_y");
+            // tx=(o1x+o2x)/2 - express as tx*2=o1x+o2x to avoid rounding issues
+            solver.add(ctx.mkEq(ctx.mkAdd(o1x, o2x), ctx.mkMul(tx, ctx.mkInt(2))));
+            solver.add(ctx.mkEq(ctx.mkAdd(o1y, o2y), ctx.mkMul(ty, ctx.mkInt(2))));
         }
-
     }
-
 }
