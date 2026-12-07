@@ -12,9 +12,9 @@ import java.util.Set;
  */
 public class InfiniteCharMatrix
 {
-    private int lowestRow=0;
+    private int lowestRow=Integer.MAX_VALUE;
     private int highestRow=0;
-    private int lowestColumn=0;
+    private int lowestColumn=Integer.MAX_VALUE;
     private int highestColumn=0;
 
     Map<Position, Character> data= new HashMap<>();
