@@ -5,15 +5,17 @@ import de.hendriklipka.aoc.AocPuzzle;
 import de.hendriklipka.aoc.Direction;
 import de.hendriklipka.aoc.Position;
 import de.hendriklipka.aoc.matrix.CharMatrix;
+import de.hendriklipka.aoc.matrix.IntMatrix;
+import org.apache.commons.lang3.tuple.Pair;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 
 public class Day09 extends AocPuzzle
 {
     private static final char[] TILES={'J','7','L','F', '-','|'};
+    private int lastColor;
+
     public static void main(String[] args)
     {
         new Day09().doPuzzle(args);
@@ -37,72 +39,245 @@ public class Day09 extends AocPuzzle
         CharMatrix grid=data.getLinesAsCharMatrix('#');
         // fill in all tiles we can to get some starting data (it also reduces the number of damaged tiles)
         fillInGrid(grid);
-        CharMatrix solution=solveGrid(grid, new Position(0,0), Direction.RIGHT);
-        if (null==solution)
-        {
-            return "No solution found!";
-        }
-        return calculateCost(solution);
+        // basic:
+        // find all path belonging together, and number them
+        // so each tile has a path number attached
+        // when running the logic from part A, we must avoid connecting tiles with the same path number together
+        // this gives us additional restrictions, so we can solve more tiles
+        // do this until the last tile closes the final path
+        IntMatrix colors=new IntMatrix(grid.rows(), grid.cols(), -1);
+        fillInColors(grid, colors);
+        solveGrid(grid, colors);
+        return calculateCost(grid);
     }
 
-    private CharMatrix solveGrid(final CharMatrix grid, final Position current, final Direction direction)
+    private void solveGrid(final CharMatrix grid, final IntMatrix colors)
     {
-        // from the top left corner, follow the traces to the first damaged tiles
-        // null means we are at the starting position (it either ends there or at a damaged tile)
+        // additional rules to part A:
+        // when a tile has a single connection to a colored tile, with the correct orientation, we can color it as well
+        // (the neighbour must be an actual trace)
+        // when checking which tiles can go into a spot, we also consider colors - we can never connect to the same color
+        // when placing a tile, it needs to get a color as well
+        // when a tile connects two colors, one of them gets re-numbered (lets say the higher one to the lower number)
+        // when only a single tile is left to fill, do not consider the colors and just connect them
 
-        Position next = current.updated(direction);
-        Direction currentDir=direction;
-        // TODO potential improvement: check all existing paths first and store that they exist (since they are pre-filled, they will not change), and then we
-        // can fast-track these movements
-        while (true)
+//        grid.print();
+        System.out.println("tiles to look at: "+ grid.allMatchingPositions('.').size());
+        int count=0;
+        while(true)
         {
-            // are we back at the start?
-            if (next.row == 0 && next.col == 0)
-                // find out whether we have solved the loop or not
+            count++;
+            // first, color the grid
+            grid.allPositions().forEach(p ->colorPosition(grid, colors, p));
+            // next, see which tracks we can place because we now have more limits
+            if (!(boolean) grid.allPositions().stream().map(p -> handlePosition(grid, colors, p)).reduce(false, (a, b) -> a || b))
             {
-                System.out.println("found a loop");
-                return grid.allMatchingPositions('.').isEmpty() ? grid : null;
-            }
-
-            final char c = grid.at(next);
-            // follow the trace until we find a damaged tile
-            // do this inline so we do not eat stack for this
-            if (c=='.')
                 break;
-            currentDir = getNextDir(c, currentDir, next);
-            next=next.updated(currentDir);
+            }
         }
+        // now should have only the last tile left
+        final int size = grid.allMatchingPositions('.').size();
+        if (size != 1)
+        {
+            System.out.println("no solution, "+size+" empty tiles left");
+            grid.print();
+        }
+        // FIXME: fill in the last tile
+        System.out.println("rounds: "+count);
+    }
 
-        // TODO potential improvement: first find islands of connected damaged tiles, and find all possible fillings for them. Store these, and they will
-        // create potential connections between the fast tracks we stored above (each loose end will only have a single entry into a damaged tile)
-        // TODO we also might just detect the possible pairs of connections, and with that find out what the actual loop is
-        //  (probably both go together)
+    private void colorPosition(final CharMatrix grid, final IntMatrix colors, final Position p)
+    {
+        if (colors.at(p)!=-1)
+            return;
+        int targetColor=-1;
+        for (var d: Direction.values())
+        {
+            Position n=p.updated(d);
+            if (colors.at(n)==-1)
+                continue;
+            Pair<Position, Position> exits=getExitsForTile(grid.at(n), n);
+            if (exits==null)
+                continue;
+            if (exits.getLeft().equals(p) || exits.getRight().equals(p))
+            if (exits.getLeft().equals(p) || exits.getRight().equals(p))
+            {
+                // first found color - keep it
+                if (targetColor==-1)
+                    targetColor=colors.at(n);
+                // any other color will the set this to -2
+                else if (targetColor!=colors.at(n))
+                    targetColor=-2;
+            }
+        }
+        if (targetColor>-1)
+        {
+            colors.set(p, targetColor);
+        }
+    }
 
-        // we are here when we found a damaged tile for which we need to check what to do
-        // we try all feasible tiles for this tile, and go from there
-        // since we started at the top left, and have a single trace connected to it, we know that this will never create a second trace loop
-        final char cUp = grid.at(next.updated(Direction.UP));
-        final char cDown = grid.at(next.updated(Direction.DOWN));
-        final char cLeft = grid.at(next.updated(Direction.LEFT));
-        final char cRight = grid.at(next.updated(Direction.RIGHT));
+    private Pair<Position, Position> getExitsForTile(final char at, final Position n)
+    {
+        return switch(at)
+        {
+            case '-'-> Pair.of(n.updated(Direction.LEFT), n.updated(Direction.RIGHT));
+            case '|'-> Pair.of(n.updated(Direction.UP), n.updated(Direction.DOWN));
+            case 'L'-> Pair.of(n.updated(Direction.UP), n.updated(Direction.RIGHT));
+            case '7'-> Pair.of(n.updated(Direction.LEFT), n.updated(Direction.DOWN));
+            case 'J'-> Pair.of(n.updated(Direction.LEFT), n.updated(Direction.UP));
+            case 'F'-> Pair.of(n.updated(Direction.DOWN), n.updated(Direction.RIGHT));
+            default->null;
+        };
+    }
+
+    private boolean handlePosition(final CharMatrix grid, final IntMatrix colors, final Position p)
+    {
+        if (grid.at(p) != '.')
+            return false;
+        char newTile=' ';
         for (char t: TILES)
         {
-            if (checkReplacement(t, cUp, cDown, cLeft, cRight))
+            if (canBePlacedAt(grid, colors, p, t))
             {
-                grid.set(next, t);
-                // if we can solve the grid with this, we are done
-                CharMatrix result=solveGrid(grid, next, getNextDir(t, currentDir, next));
-                if(null!=result)
+                if (newTile==' ')
+                    newTile=t;
+                else // we have multiple tile candidates
+                    return false;
+            }
+        }
+        if (newTile==' ')
+            return false;
+        grid.set(p, newTile);
+        // did we connect two colors?
+        // (we know that they are compatible)
+        // first: which tiles did we connect here?
+        final Pair<Position, Position> exits = getExitsForTile(newTile, p);
+        if (null==exits)
+        {
+            System.err.println("no exits for " + p+", tile was "+newTile);
+        }
+        // get their colors
+        final int leftColor = colors.at(exits.getLeft());
+        final int rightColor = colors.at(exits.getRight());
+        final char leftTile = grid.at(exits.getLeft());
+        final char rightTile = grid.at(exits.getRight());
+        if (leftColor==rightColor)
+        {
+            throw new IllegalStateException("must never join the same colored paths");
+        }
+        // if only one color is available, this is the one we use
+        if (-1 == leftColor || -1 == rightColor )
+        {
+            if (colors.at(p)==-1) // no color assigned
+            {
+                // see which one is actually set here
+                if (-1!=leftColor)
                 {
-                    return result;
+                    colors.set(p, leftColor);
+                }
+                else
+                {
+                    colors.set(p, rightColor);
                 }
             }
         }
-        // reset the state of the grid once we are done
-        grid.set(next, '.');
-        // nothing solved this in the current state
-        return null;
+        // did we actually connect traces?
+        else
+        {
+            if (leftTile != '.' && rightTile != '.')
+            {
+                int target=Math.min(leftColor, rightColor);
+                // join them, use the left color
+                for (var np:colors.allMatchingPositions(Math.max(leftColor, rightColor)))
+                {
+                    colors.set(np, target);
+                }
+                colors.set(p, target);
+            }
+            else // one of them is not a trace
+            {
+                if (leftTile != '.')
+                {
+                    colors.set(p, leftColor);
+                }
+                else
+                {
+                    colors.set(p, rightColor);
+                }
+            }
+        }
+        return true;
     }
+
+    private boolean canBePlacedAt(final CharMatrix grid, final IntMatrix colors, final Position p, final char t)
+    {
+        final char cUp = grid.at(p.updated(Direction.UP));
+        final char cDown = grid.at(p.updated(Direction.DOWN));
+        final char cLeft = grid.at(p.updated(Direction.LEFT));
+        final char cRight = grid.at(p.updated(Direction.RIGHT));
+
+        // can we technically place this tile here?
+        if (!checkReplacement(t, cUp, cDown, cLeft, cRight))
+        {
+            return false;
+        }
+        // yes -> check for colors
+        final Pair<Position, Position> exits = getExitsForTile(t, p);
+        // get their colors
+        final int leftColor = colors.at(exits.getLeft());
+        final int rightColor = colors.at(exits.getRight());
+        // when we connect to the _same_ color, we would have a loop
+        // so they must be different, or one must not be set (pointing into a damaged tile)
+        return leftColor != rightColor || leftColor == -1;
+
+    }
+
+    private void fillInColors(final CharMatrix grid, final IntMatrix colors)
+    {
+        lastColor=0;
+        lookForPaths(grid, colors, '-', Direction.LEFT, Direction.RIGHT);
+        lookForPaths(grid, colors, '|', Direction.UP, Direction.DOWN);
+        lookForPaths(grid, colors, 'L', Direction.UP, Direction.RIGHT);
+        lookForPaths(grid, colors, 'J', Direction.UP, Direction.LEFT);
+        lookForPaths(grid, colors, '7', Direction.DOWN, Direction.LEFT);
+        lookForPaths(grid, colors, 'F', Direction.DOWN, Direction.RIGHT);
+    }
+
+    private void lookForPaths(final CharMatrix grid, final IntMatrix colors, final char tile, final Direction dir1, final Direction dir2)
+    {
+        for (var pos: grid.allMatchingPositions(tile))
+        {
+            if (colors.at(pos)!=-1)
+                continue;
+            if (grid.at(pos.updated(dir1)) == '.')
+            {
+                colorAPath(grid, colors, pos, dir2);
+            }
+            if (grid.at(pos.updated(dir2)) == '.')
+            {
+                colorAPath(grid, colors, pos, dir1);
+            }
+        }
+    }
+
+    private void colorAPath(CharMatrix grid, final IntMatrix colors, final Position pos, final Direction direction)
+    {
+        int color=lastColor++;
+        colors.set(pos, color);
+        Position currentPos = pos.updated(direction);
+        Direction currentDir=direction;
+        while (true)
+        {
+            final char c = grid.at(currentPos);
+            // follow the trace until we find a damaged tile, and color all tiles we find on the way
+            if (c=='.')
+                break;
+            colors.set(currentPos, color);
+            currentDir = getNextDir(c, currentDir, currentPos);
+            currentPos=currentPos.updated(currentDir);
+        }
+    }
+
 
     // we stepped onto 'pos' in 'dir, and the tile here is 'c' - what is the new direction we need to go?
     private static Direction getNextDir(final char c, Direction dir, final Position pos)
@@ -150,7 +325,7 @@ public class Day09 extends AocPuzzle
                 break;
             }
         }
-        System.out.println(count);
+        System.out.println("rounds: "+count);
     }
 
     private boolean replacePosition(final CharMatrix grid, final Position p)
@@ -327,11 +502,6 @@ public class Day09 extends AocPuzzle
         return true;
     }
 
-    private static boolean isTrace(final CharMatrix grid, final Position p)
-    {
-        char c=grid.at(p);
-        return (c!='#' && c!='.');
-    }
 
     private int obstructions(final CharMatrix grid, final Position p)
     {
