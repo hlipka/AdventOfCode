@@ -10,11 +10,14 @@ import org.apache.commons.lang3.tuple.Pair;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 
 public class Day09 extends AocPuzzle
 {
     private static final char[] TILES={'J','7','L','F', '-','|'};
     private int lastColor;
+
+    private static final int UNKNOWN=0;
 
     public static void main(String[] args)
     {
@@ -45,7 +48,7 @@ public class Day09 extends AocPuzzle
         // when running the logic from part A, we must avoid connecting tiles with the same path number together
         // this gives us additional restrictions, so we can solve more tiles
         // do this until the last tile closes the final path
-        IntMatrix colors=new IntMatrix(grid.rows(), grid.cols(), -1);
+        IntMatrix colors=new IntMatrix(grid.rows(), grid.cols(), UNKNOWN);
         fillInColors(grid, colors);
         solveGrid(grid, colors);
         return calculateCost(grid);
@@ -61,7 +64,6 @@ public class Day09 extends AocPuzzle
         // when a tile connects two colors, one of them gets re-numbered (lets say the higher one to the lower number)
         // when only a single tile is left to fill, do not consider the colors and just connect them
 
-//        grid.print();
         System.out.println("tiles to look at: "+ grid.allMatchingPositions('.').size());
         int count=0;
         while(true)
@@ -75,42 +77,61 @@ public class Day09 extends AocPuzzle
                 break;
             }
         }
-        // now should have only the last tile left
-        final int size = grid.allMatchingPositions('.').size();
-        if (size != 1)
+        // now should have only tiles of the last color left
+        final List<Position> remaining = grid.allMatchingPositions('.');
+        int maxColor=remaining.stream().mapToInt(colors::at).max().orElse(42);
+        if (maxColor>1)
         {
-            System.out.println("no solution, "+size+" empty tiles left");
-            grid.print();
+            System.out.println("no solution, multiple paths left tiles left");
         }
-        // FIXME: fill in the last tile
-        System.out.println("rounds: "+count);
+        else // we might have multiple tiles left to place, but they are _all_ for the one trace we need
+        {
+            for (var p: remaining)
+            {
+                // fill in the last tile - there should only be one fitting
+                final char cUp = grid.at(p.updated(Direction.UP));
+                final char cDown = grid.at(p.updated(Direction.DOWN));
+                final char cLeft = grid.at(p.updated(Direction.LEFT));
+                final char cRight = grid.at(p.updated(Direction.RIGHT));
+                for (char t : TILES)
+                {
+                    // can we technically place this tile here?
+                    if (!checkReplacement(t, cUp, cDown, cLeft, cRight))
+                    {
+                        continue;
+                    }
+                    grid.set(p, t);
+                    break;
+                }
+            }
+        }
+        System.out.println("rounds needed: "+count);
     }
 
     private void colorPosition(final CharMatrix grid, final IntMatrix colors, final Position p)
     {
-        if (colors.at(p)!=-1)
+        if (colors.at(p)!=UNKNOWN)
             return;
-        int targetColor=-1;
+        int targetColor=UNKNOWN;
         for (var d: Direction.values())
         {
             Position n=p.updated(d);
-            if (colors.at(n)==-1)
+            if (colors.at(n)==UNKNOWN)
                 continue;
             Pair<Position, Position> exits=getExitsForTile(grid.at(n), n);
             if (exits==null)
                 continue;
             if (exits.getLeft().equals(p) || exits.getRight().equals(p))
-            if (exits.getLeft().equals(p) || exits.getRight().equals(p))
             {
                 // first found color - keep it
-                if (targetColor==-1)
+                if (targetColor==UNKNOWN)
                     targetColor=colors.at(n);
                 // any other color will the set this to -2
                 else if (targetColor!=colors.at(n))
                     targetColor=-2;
             }
         }
-        if (targetColor>-1)
+        if (targetColor>UNKNOWN)
         {
             colors.set(p, targetColor);
         }
@@ -147,31 +168,44 @@ public class Day09 extends AocPuzzle
         }
         if (newTile==' ')
             return false;
-        grid.set(p, newTile);
-        // did we connect two colors?
-        // (we know that they are compatible)
-        // first: which tiles did we connect here?
+
+        // get the colors of the connected tiles (if any)
         final Pair<Position, Position> exits = getExitsForTile(newTile, p);
         if (null==exits)
         {
-            System.err.println("no exits for " + p+", tile was "+newTile);
+            throw new IllegalStateException("no exits for " + p+", tile was "+newTile);
         }
         // get their colors
         final int leftColor = colors.at(exits.getLeft());
         final int rightColor = colors.at(exits.getRight());
         final char leftTile = grid.at(exits.getLeft());
         final char rightTile = grid.at(exits.getRight());
+
+        // we only place a tile when we can determine its color
+        if ( (UNKNOWN==leftColor && UNKNOWN==rightColor))
+            return false;
+
+        grid.set(p, newTile);
+
+        // we cannot connect the same color, this does not allow us to place a tile
         if (leftColor==rightColor)
         {
             throw new IllegalStateException("must never join the same colored paths");
         }
-        // if only one color is available, this is the one we use
-        if (-1 == leftColor || -1 == rightColor )
+        // we placed a tile without directly connection, but have two known colors
+        if ( leftTile=='.' && rightTile=='.')
         {
-            if (colors.at(p)==-1) // no color assigned
+            // make this a new trace with its new color (so we can later fill the gaps
+            // left and right - when we re-use colors this can look like a loop)
+            colors.set(p, lastColor++);
+        }
+        // if only one color is available, this is the one we use
+        else if (UNKNOWN == leftColor || UNKNOWN == rightColor )
+        {
+            if (colors.at(p)==UNKNOWN) // no color assigned
             {
                 // see which one is actually set here
-                if (-1!=leftColor)
+                if (UNKNOWN!=leftColor)
                 {
                     colors.set(p, leftColor);
                 }
@@ -187,14 +221,14 @@ public class Day09 extends AocPuzzle
             if (leftTile != '.' && rightTile != '.')
             {
                 int target=Math.min(leftColor, rightColor);
-                // join them, use the left color
+                // join them, use the smaller color number (so we end up at 1)
                 for (var np:colors.allMatchingPositions(Math.max(leftColor, rightColor)))
                 {
                     colors.set(np, target);
                 }
                 colors.set(p, target);
             }
-            else // one of them is not a trace
+            else // one of them is not a trace, take the color from the trace
             {
                 if (leftTile != '.')
                 {
@@ -226,15 +260,16 @@ public class Day09 extends AocPuzzle
         // get their colors
         final int leftColor = colors.at(exits.getLeft());
         final int rightColor = colors.at(exits.getRight());
+
         // when we connect to the _same_ color, we would have a loop
         // so they must be different, or one must not be set (pointing into a damaged tile)
-        return leftColor != rightColor || leftColor == -1;
+        return leftColor != rightColor || leftColor == UNKNOWN;
 
     }
 
     private void fillInColors(final CharMatrix grid, final IntMatrix colors)
     {
-        lastColor=0;
+        lastColor=UNKNOWN+1;
         lookForPaths(grid, colors, '-', Direction.LEFT, Direction.RIGHT);
         lookForPaths(grid, colors, '|', Direction.UP, Direction.DOWN);
         lookForPaths(grid, colors, 'L', Direction.UP, Direction.RIGHT);
@@ -247,7 +282,7 @@ public class Day09 extends AocPuzzle
     {
         for (var pos: grid.allMatchingPositions(tile))
         {
-            if (colors.at(pos)!=-1)
+            if (colors.at(pos)!=UNKNOWN)
                 continue;
             if (grid.at(pos.updated(dir1)) == '.')
             {
