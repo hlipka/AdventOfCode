@@ -3,15 +3,14 @@ package de.hendriklipka.aoc2026;
 
 import de.hendriklipka.aoc.AocParseUtils;
 import de.hendriklipka.aoc.AocPuzzle;
-import it.unimi.dsi.fastutil.longs.LongOpenHashBigSet;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import java.io.IOException;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 public class Day11 extends AocPuzzle
 {
+    SortedSet<long[]> ranges;
+
     public static void main(String[] args)
     {
         new Day11().doPuzzle(args);
@@ -74,11 +73,22 @@ public class Day11 extends AocPuzzle
         // we go backwards through the program
         // the result must be '2026', so we can deduce the previous value of 'acc'
         // on each 'if', we can branch and calculate with the two possible versions of 'acc'
-        // once we are at the start, we store the 'acc' value, so we can count how many of them we have
-        Set<Long> accValues=new LongOpenHashBigSet();
-        simulate(instr, instr.size()-1, 2026L, accValues); // start at the end
-        System.out.println(accValues);
-        return accValues.size();
+        // we store ranges of numbers instead of the values - there are too many of them
+        // ranges are merged when feasible
+        // ranges also can be split
+        // 'ranges' always keeps the current values, we do not recurse here
+        ranges=new TreeSet<>(Comparator.comparingLong(a->a[0]));
+        addRange(ranges, new long[]{2026L, 2026L});
+
+        addRange(ranges, new long[]{2026L, 2026L});
+        simulate(instr, instr.size()-1); // start at the end
+        return ranges.stream().mapToLong(r->
+        {
+            return Math.abs(r[1] - r[0]) + 1;
+        }).sum();
+
+        // 117498251089842 is too low
+        //
     }
 
     private Instruction parseLine(String line)
@@ -104,56 +114,193 @@ public class Day11 extends AocPuzzle
         return new Instruction(isAdd, hasCond, lessThan, value, cmp);
     }
 
-    private void simulate(final List<Instruction> instr, final int lineNum, final long nextAcc, final Set<Long> accValues)
+    private void simulate(final List<Instruction> instr, final int lineNum)
     {
-        if ( lineNum==-1)
+        int currentLine = lineNum;
+        while (currentLine > -1)
         {
-            System.out.println("add "+nextAcc);
-            accValues.add(nextAcc);
-            if (accValues.size()%1000000==0)
-            {
-                System.out.println(accValues.size()+" values found so far");
-            }
-            return;
+            final Instruction instruction = instr.get(currentLine--);
+            System.out.println("do "+currentLine+" : "+instruction);
+            System.out.println("ranges: "+ranges.size());
+            doInstruction(instruction);
         }
-        Instruction line=instr.get(lineNum);
-        System.out.println("acc="+nextAcc+" -> "+line+" @ "+lineNum);
-        if ( line.hasCondition)
+    }
+    private void doInstruction(Instruction instr)
+    {
+        final SortedSet<long[]> nextRanges =  new TreeSet<>(Comparator.comparingLong(a->a[1]));
+        for (var previousRange:ranges)
         {
-            long previousAcc=getNewAcc(nextAcc, line);
-            if (!line.lessThan)
+            // find out what happens to both the start and the end of the range
+            // they might create a single number, or a pair of numbers
+            // when both create a number, check that the distance is constant
+            // if it is, we have a single new range
+            // when the distance changes, we need to split
+            // -> do this on the new range, there we can split according to the compare value, together with the add/subtract value?
+            // when both create two numbers, we get two ranges (make sure both have the same distance, and its the same as the original)
+            long nextStart=previousRange[0];
+            long nextEnd=previousRange[1];
+            long nextDiff=nextEnd-nextStart;
+            List<Long> previousStarts=getNewAcc(nextStart, instr);
+            List<Long> previousEnds=getNewAcc(nextEnd, instr);
+            while ( !previousStarts.isEmpty() || !previousEnds.isEmpty())
             {
-                // from the computation: can this actually happen, or does it always happen?
-                if (previousAcc>line.compare)
+                Long start = null;
+                Long end = null;
+                if ( !previousStarts.isEmpty())
                 {
-                    simulate(instr, lineNum-1, previousAcc, accValues);
+                    start=previousStarts.removeFirst();
                 }
-                if (nextAcc<=line.compare)
+                if (  !previousEnds.isEmpty())
                 {
-                    simulate(instr, lineNum-1, nextAcc, accValues);
+                    end=previousEnds.removeFirst();
+                }
+                if (null!=start && null!=end)
+                {
+                    if (end<start)
+                    {
+                        long h=end;
+                        end=start;
+                        start=h;
+                    }
+                    // when the new range is equal to, or smaller, than the original range, we keep the range
+                    if (end-start<=nextDiff)
+                    {
+                            addRange(nextRanges, new long[]{start, end});
+                    }
+                    else // the range is larger, so there must be a split somewhere
+                    {
+                        if (instr.lessThan())
+                        {
+                            // these values go through the instruction unchanged (anything above or equal the compare value)
+                            addRange(nextRanges, new long[]{instr.compare, end});
+                            // these get handled
+                            addRange(nextRanges, new long[]{start, Math.min(calculateNewAcc(end, instr), instr.compare-1)});
+                            System.err.println("find split 1");
+                        }
+                        else
+                        {
+                            // these values go through the instruction unchanged (anything up to the compare value)
+                            addRange(nextRanges, new long[]{start, instr.compare});
+                            // these get handled
+                            addRange(nextRanges, new long[]{Math.max(calculateNewAcc(start, instr), instr.compare+1), end});
+                            System.err.println("find split 2");
+                        }
+                    }
+                }
+                else if (end==null)
+                {
+                    if (instr.lessThan)
+                    {
+                        addRange(nextRanges, new long[]{start, instr.compare-1}); // done
+                        System.err.println("single 1");
+                    }
+                    else
+                    {
+                        addRange(nextRanges, new long[]{start, instr.compare}); // done?
+                        System.err.println("single 2");
+                    }
+                }
+                else if (start==null)
+                {
+                    if (instr.lessThan)
+                    {
+                        addRange(nextRanges, new long[]{calculateNewAcc(instr.compare, instr)-1, end});
+                        System.err.println("single 3");
+                    }
+                    else
+                    {
+                        addRange(nextRanges, new long[]{instr.compare, end}); // done
+                        System.err.println("single 4");
+                    }
+                }
+                else // start is two numbers, end is one
+                {
+                    System.err.println("range split 2");
+
                 }
             }
-            else
+        }
+        if (instr.hasCondition)
+            mergeAndStoreRanges(ranges, nextRanges);
+        else
+        {
+            ranges=nextRanges;
+        }
+    }
+
+    private static void addRange(final SortedSet<long[]> nextRanges, final long[] start)
+    {
+        if ( start[0]<=start[1] )
+            nextRanges.add(start);
+        else
+            nextRanges.add(new  long[]{start[1], start[0]});
+    }
+
+    private List<Long> getNewAcc(final long nextAcc, final Instruction instr)
+    {
+        List<Long> result=new ArrayList<>();
+        if (!instr.hasCondition())
+        {
+            result.add(calculateNewAcc(nextAcc, instr));
+            return result;
+        }
+        long previousAcc=calculateNewAcc(nextAcc, instr);
+        if (!instr.lessThan)
+        {
+            // from the computation: can this actually happen, or does it always happen?
+            if (previousAcc>instr.compare)
             {
-                // from the computation: can this actually happen, or does it always happen?
-                if (previousAcc<line.compare)
-                {
-                    simulate(instr, lineNum-1, previousAcc, accValues);
-                }
-                if (nextAcc>=line.compare)
-                {
-                    simulate(instr, lineNum-1, nextAcc, accValues);
-                }
+                result.add(previousAcc);
+            }
+            if (nextAcc<=instr.compare)
+            {
+                result.add(nextAcc);
             }
         }
         else
         {
-            final long newAcc = getNewAcc(nextAcc, line);
-            simulate(instr, lineNum - 1, newAcc, accValues);
+            // from the computation: can this actually happen, or does it always happen?
+            if (previousAcc<instr.compare)
+            {
+                result.add(previousAcc);
+            }
+            if (nextAcc>=instr.compare)
+            {
+                result.add(nextAcc);
+            }
         }
+
+        return result;
     }
 
-    private static long getNewAcc(final long currentAcc, final Instruction line)
+    private static void mergeAndStoreRanges(final SortedSet<long[]> ranges, final SortedSet<long[]> nextRanges)
+    {
+        ranges.clear();
+        // now merge the ranges and add them to the actual result set
+        long[] current= nextRanges.first();
+        nextRanges.removeFirst();
+        while (!nextRanges.isEmpty())
+        {
+            // check whether the next range overlaps the current one
+            long[] next= nextRanges.first();
+            if (current[1]+1>=next[0])
+            {
+                // ranges are ordered by their left side, so this is correct. The next range might be fully inside, so handle that
+                current=new long[]{current[0], Math.max(current[1], next[1])};
+                nextRanges.removeFirst();
+                continue;
+            }
+            // if there is no overlap, add it
+            addRange(ranges, current);
+            // and grab the next one
+            current=next;
+            nextRanges.removeFirst();
+        }
+        // add the last one we looked at
+        addRange(ranges, current);
+    }
+
+    private static long calculateNewAcc(final long currentAcc, final Instruction line)
     {
         long newAcc;
         if ( line.isAdd)
@@ -169,5 +316,12 @@ public class Day11 extends AocPuzzle
 
     private record Instruction(boolean isAdd, boolean hasCondition, boolean lessThan, long value, long compare)
     {
+        @Override
+        public String toString()
+        {
+
+            return (isAdd?("a = a + "+value):("a = "+value+" - a"))+
+                   (hasCondition?(" if a "+(lessThan?"<":">")+" "+compare):"");
+        }
     }
 }
