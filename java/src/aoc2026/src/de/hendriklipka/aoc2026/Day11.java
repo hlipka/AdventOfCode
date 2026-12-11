@@ -3,9 +3,10 @@ package de.hendriklipka.aoc2026;
 
 import de.hendriklipka.aoc.AocParseUtils;
 import de.hendriklipka.aoc.AocPuzzle;
+import it.unimi.dsi.fastutil.longs.LongOpenHashBigSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import java.io.IOException;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -69,88 +70,104 @@ public class Day11 extends AocPuzzle
     @Override
     protected Object solvePartB() throws IOException
     {
-        List<String> instr=data.getLines();
+        List<Instruction> instr=data.getLines().stream().map(l->parseLine(l)).toList();
         // we go backwards through the program
         // the result must be '2026', so we can deduce the previous value of 'acc'
         // on each 'if', we can branch and calculate with the two possible versions of 'acc'
         // once we are at the start, we store the 'acc' value, so we can count how many of them we have
-        Set<Long> accValues=new HashSet<>();
+        Set<Long> accValues=new LongOpenHashBigSet();
         simulate(instr, instr.size()-1, 2026L, accValues); // start at the end
+        System.out.println(accValues);
         return accValues.size();
     }
 
-    private void simulate(final List<String> instr, final int lineNum, final long currentAcc, final Set<Long> accValues)
+    private Instruction parseLine(String line)
+    {
+        boolean isAdd=line.contains("acc = acc + ");
+        boolean hasCond=line.contains(" if acc ");
+        boolean lessThan=true;
+        long value;
+        long cmp=0;
+        if (hasCond)
+        {
+            lessThan = line.contains("if acc < ");
+            if (lessThan)
+                cmp=AocParseUtils.parseLongFromString(line, ".* if acc < (\\-?\\d+)");
+            else
+                cmp=AocParseUtils.parseLongFromString(line, ".* if acc > (\\-?\\d+)");
+            line = line.substring(0, line.indexOf(" if acc ")).trim();
+        }
+        if (isAdd)
+            value=AocParseUtils.parseLongFromString(line, "acc = acc \\+ (\\-?\\d+)");
+        else
+            value=AocParseUtils.parseLongFromString(line, "acc = (\\-?\\d+) \\- acc");
+        return new Instruction(isAdd, hasCond, lessThan, value, cmp);
+    }
+
+    private void simulate(final List<Instruction> instr, final int lineNum, final long nextAcc, final Set<Long> accValues)
     {
         if ( lineNum==-1)
         {
-            accValues.add(currentAcc);
+            System.out.println("add "+nextAcc);
+            accValues.add(nextAcc);
+            if (accValues.size()%1000000==0)
+            {
+                System.out.println(accValues.size()+" values found so far");
+            }
             return;
         }
-        String line=instr.get(lineNum);
-        if ( (line.contains(" if acc > ")))
+        Instruction line=instr.get(lineNum);
+        System.out.println("acc="+nextAcc+" -> "+line+" @ "+lineNum);
+        if ( line.hasCondition)
         {
-            long cmp=AocParseUtils.parseLongFromString(line, ".* if acc > (\\-?\\d+)");
-            // from the computation: can this actually happen, or does it always happen?
-            line=line.substring(0, line.indexOf("if acc >")).trim();
-            long newAcc=getNewAcc(currentAcc, line);
-            if ( currentAcc>=cmp && newAcc>=cmp)
+            long previousAcc=getNewAcc(nextAcc, line);
+            if (!line.lessThan)
             {
-                simulate(instr, lineNum-1, currentAcc, accValues);
-            }
-            else if ( currentAcc>=cmp && newAcc<cmp)
-            {
-                simulate(instr, lineNum-1, newAcc, accValues);
-                simulate(instr, lineNum-1, currentAcc, accValues);
+                // from the computation: can this actually happen, or does it always happen?
+                if (previousAcc>line.compare)
+                {
+                    simulate(instr, lineNum-1, previousAcc, accValues);
+                }
+                if (nextAcc<=line.compare)
+                {
+                    simulate(instr, lineNum-1, nextAcc, accValues);
+                }
             }
             else
             {
-                simulate(instr, lineNum-1, newAcc, accValues);
-            }
-        }
-        else if ( line.contains(" if acc < "))
-        {
-            long cmp=AocParseUtils.parseLongFromString(line, ".* if acc < (\\-?\\d+)");
-            line=line.substring(0, line.indexOf("if acc <")).trim();
-            long newAcc=getNewAcc(currentAcc, line);
-            // from the computation: can this actually happen, or does it always happen?
-            if ( currentAcc<cmp && newAcc<cmp)
-            {
-                simulate(instr, lineNum-1, currentAcc, accValues);
-            }
-            else if ( currentAcc<=cmp && newAcc>cmp)
-            {
-                simulate(instr, lineNum-1, newAcc, accValues);
-                simulate(instr, lineNum-1, currentAcc, accValues);
-            }
-            else
-            {
-                simulate(instr, lineNum-1, newAcc, accValues);
+                // from the computation: can this actually happen, or does it always happen?
+                if (previousAcc<line.compare)
+                {
+                    simulate(instr, lineNum-1, previousAcc, accValues);
+                }
+                if (nextAcc>=line.compare)
+                {
+                    simulate(instr, lineNum-1, nextAcc, accValues);
+                }
             }
         }
         else
         {
-            final long newAcc = getNewAcc(currentAcc, line);
+            final long newAcc = getNewAcc(nextAcc, line);
             simulate(instr, lineNum - 1, newAcc, accValues);
         }
     }
 
-    private static long getNewAcc(final long currentAcc, final String line)
+    private static long getNewAcc(final long currentAcc, final Instruction line)
     {
         long newAcc;
-        if ( line.startsWith("acc = acc + "))
+        if ( line.isAdd)
         {
-            long val=AocParseUtils.parseLongFromString(line, "acc = acc \\+ (\\-?\\d+)");
-            newAcc = currentAcc - val;
-        }
-        else if ( line.contains("- acc"))
-        {
-            long val=AocParseUtils.parseLongFromString(line, "acc = (\\-?\\d+) \\- acc");
-            newAcc = -(currentAcc + val);
+            newAcc = currentAcc - line.value;
         }
         else
         {
-            throw new IllegalArgumentException("unknown line: " + line);
+            newAcc = line.value - currentAcc;
         }
         return newAcc;
+    }
+
+    private record Instruction(boolean isAdd, boolean hasCondition, boolean lessThan, long value, long compare)
+    {
     }
 }

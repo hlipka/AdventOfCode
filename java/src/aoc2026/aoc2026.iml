@@ -8,5 +8,6 @@
     <orderEntry type="inheritedJdk" />
     <orderEntry type="module" module-name="aocutil" />
     <orderEntry type="sourceFolder" forTests="false" />
+    <orderEntry type="library" name="it.unimi.dsi.fastutil" level="project" />
   </component>
 </module>
